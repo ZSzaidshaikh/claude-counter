@@ -4,9 +4,7 @@ A browser extension that shows an approximate token count, cache timer and usage
 
 This is a fork of [she-llac/claude-counter](https://github.com/she-llac/claude-counter), updated for the newer claude.ai interface.
 
-![Layout with sample values on a mock page](./screenshot.png)
-
-*Sample values on a mock page, not real usage.*
+![Claude Counter showing session and weekly usage on claude.ai](./screenshot.png)
 
 ## Changes in 0.6.0
 
@@ -18,8 +16,7 @@ This is a fork of [she-llac/claude-counter](https://github.com/she-llac/claude-c
 
 ## Known limitations
 
-- Usage bars stay empty (`—`) if Claude sends no usage figure. This was the case on the one real account tried (Free plan).
-- Reading real limit values has been tested only against a mock page.
+- Usage bars stay empty (`—`) until Claude sends a usage figure. On the account tried, none arrived at first; session and weekly values appeared later.
 - The userscript in `userscript/` has **not** been updated.
 - Token counts are estimates.
 
