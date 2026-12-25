@@ -1,50 +1,49 @@
-# Claude Counter
+# Claude Counter (patched fork)
 
-A minimal browser extension that shows token count, cache timer, and usage bars on claude.ai.
+A browser extension that shows an approximate token count, cache timer and usage bars on claude.ai.
 
-![Claude Counter screenshot](./screenshot.png)
+This is a fork of [she-llac/claude-counter](https://github.com/she-llac/claude-counter), updated for the newer claude.ai interface.
 
-## Features
+![Layout with sample values on a mock page](./screenshot.png)
 
-- **Token count** — Approximate token count for the current conversation, with a mini progress bar against the 200k context limit
-- **Cache timer** — Countdown showing how long the conversation remains cached (cheaper to continue)
-- **Usage bars** — Session (5-hour) and weekly (7-day) usage from Claude's native API, with progress bars and reset countdowns (more accurate than the rounded /usage page)
+*Sample values on a mock page, not real usage.*
 
-## Installation
+## Changes in 0.6.0
 
-**Chrome / Edge / Chromium**
+- The counter is positioned over the message box instead of being inserted into Claude's layout
+- Reads usage limits from JSON, event-stream and protobuf responses
+- Handles a missing 5-hour window and the newer `limits` array
+- Remembers the last limits received
+- "Copy report" button for debugging when no limits arrive
 
-1. Download [`claude-counter-0.4.2.zip`](../../releases/download/v0.4.2/claude-counter-0.4.2.zip)
-2. Go to `chrome://extensions` and enable **Developer mode**
-3. Drag and drop the zip onto the page
+## Known limitations
 
-**Firefox**
+- Usage bars stay empty (`—`) if Claude sends no usage figure. This was the case on the one real account tried (Free plan).
+- Reading real limit values has been tested only against a mock page.
+- The userscript in `userscript/` has **not** been updated.
+- Token counts are estimates.
 
-1. Download [`claude-counter-0.4.2.xpi`](../../releases/download/v0.4.2/claude-counter-0.4.2.xpi)
-2. Drag it into any Firefox window and click **Add**
+## Install (Chrome, Edge, Brave)
 
-**Userscript**
-
-1. Install the userscript from [`claude-counter.user.js`](./userscript/claude-counter.user.js)
-
-## How it works
-
-- Intercepts Claude's API responses to read conversation data and usage info
-- Uses a vendored tokenizer (`o200k_base`) for approximate token counting
-- Uses Claude’s `/usage` plus live SSE `message_limit` data; the SSE provides exact, unrounded utilization fractions, so the progress bars are more accurate than the rounded percentages shown on Claude’s native /usage page
-- Watches for DOM changes to inject UI elements as you navigate
+1. Download this repository (**Code → Download ZIP**) and extract it
+2. Open `chrome://extensions` and turn on **Developer mode**
+3. Click **Load unpacked** and select the folder containing `manifest.json`
 
 ## Privacy
 
-- All data stays local — no external servers, no tracking
-- Reads your `lastActiveOrg` cookie to query Claude's `/usage` endpoint
-- Makes requests only to `claude.ai`
+- The extension makes requests only to `claude.ai` and has no tracking
+- It reads your `lastActiveOrg` cookie to query Claude's usage endpoint
+- It keeps the last usage figures in the browser's local storage
+- "Copy report" copies request paths, response types, sizes, field names and usage fields to your clipboard. Check it before sharing.
 
 ## Credits
 
+- Original extension by the [Claude Counter](https://github.com/she-llac/claude-counter) contributors
 - Token counting via [gpt-tokenizer](https://github.com/niieani/gpt-tokenizer) (MIT)
 - Inspired by [Claude Usage Tracker](https://github.com/lugia19/Claude-Usage-Extension) by lugia19
 
+This is an unofficial project, not affiliated with Anthropic.
+
 ## License
 
-MIT
+MIT. See [LICENSE](./LICENSE) and [THIRD_PARTY_NOTICES.md](./THIRD_PARTY_NOTICES.md).

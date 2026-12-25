@@ -3,10 +3,6 @@
 
 	const CC = (globalThis.ClaudeCounter = globalThis.ClaudeCounter || {});
 
-	function getRuntime() {
-		return globalThis.browser?.runtime || globalThis.chrome?.runtime || null;
-	}
-
 	function makeRequestId() {
 		return `${Date.now()}-${Math.random().toString(16).slice(2)}`;
 	}
@@ -86,30 +82,5 @@
 		}
 	}
 
-	let bridgeReadyPromise = null;
-
-	function injectBridgeOnce() {
-		if (bridgeReadyPromise) return bridgeReadyPromise;
-
-		const runtime = getRuntime();
-		if (!runtime) return Promise.resolve(false);
-
-		if (document.getElementById(CC.DOM.BRIDGE_SCRIPT_ID)) {
-			return Promise.resolve(true);
-		}
-
-		bridgeReadyPromise = new Promise((resolve) => {
-			const script = document.createElement('script');
-			script.id = CC.DOM.BRIDGE_SCRIPT_ID;
-			script.src = runtime.getURL('src/injected/bridge.js');
-			script.onload = () => resolve(true);
-			script.onerror = () => resolve(false);
-			(document.head || document.documentElement).appendChild(script);
-		});
-
-		return bridgeReadyPromise;
-	}
-
 	CC.bridge = new BridgeClient();
-	CC.injectBridgeOnce = injectBridgeOnce;
 })();

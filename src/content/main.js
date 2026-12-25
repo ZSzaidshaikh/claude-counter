@@ -21,43 +21,6 @@
 		}
 	}
 
-	/**
-	 * Wait for an element to appear in the DOM using MutationObserver.
-	 * More efficient than polling - reacts immediately when element appears.
-	 * @param {string} selector - CSS selector
-	 * @param {number} [timeoutMs] - Optional timeout in ms. Returns null if timeout expires.
-	 */
-	function waitForElement(selector, timeoutMs) {
-		return new Promise((resolve) => {
-			const existing = document.querySelector(selector);
-			if (existing) {
-				resolve(existing);
-				return;
-			}
-
-			let timeoutId;
-			const observer = new MutationObserver(() => {
-				const el = document.querySelector(selector);
-				if (el) {
-					if (timeoutId) clearTimeout(timeoutId);
-					observer.disconnect();
-					resolve(el);
-				}
-			});
-
-			observer.observe(document.body, { childList: true, subtree: true });
-
-			if (timeoutMs) {
-				timeoutId = setTimeout(() => {
-					observer.disconnect();
-					resolve(null);
-				}, timeoutMs);
-			}
-		});
-	}
-
-	CC.waitForElement = waitForElement;
-
 	function observeUrlChanges(callback) {
 		let lastPath = window.location.pathname;
 
@@ -91,11 +54,21 @@
 			return { utilization, resets_at, window_hours: hours };
 		};
 
-		const fiveHour = normalizeWindow(raw.five_hour, 5);
-		const sevenDay = normalizeWindow(raw.seven_day, 24 * 7);
+		const limits = Array.isArray(raw.limits) ? raw.limits : [];
+		const fromLimit = (l) => l && normalizeWindow({ utilization: l.percent, resets_at: l.resets_at }, 24 * 7);
 
-		if (!fiveHour && !sevenDay) return null;
-		return { five_hour: fiveHour, seven_day: sevenDay };
+		const fiveHour = normalizeWindow(raw.five_hour, 5);
+		const sevenDay = normalizeWindow(raw.seven_day, 24 * 7) || fromLimit(limits.find((l) => l?.kind === 'weekly_all')) || null;
+
+		const scoped = [];
+		for (const l of limits) {
+			const label = l?.kind === 'weekly_scoped' ? l.scope?.model?.display_name : null;
+			const w = label ? fromLimit(l) : null;
+			if (w) scoped.push({ label, ...w });
+		}
+
+		if (!fiveHour && !sevenDay && !scoped.length) return null;
+		return { five_hour: fiveHour, seven_day: sevenDay, scoped };
 	}
 
 	function parseUsageFromMessageLimit(raw) {
@@ -104,7 +77,7 @@
 		const normalizeWindow = (w, hours) => {
 			if (!w || typeof w !== 'object') return null;
 			if (typeof w.utilization !== 'number' || !Number.isFinite(w.utilization)) return null;
-			const utilization = Math.max(0, Math.min(100, w.utilization * 100));
+			const utilization = w.status === 'exceeded_limit' ? 100 : Math.max(0, Math.min(100, w.utilization * 100));
 			const resets_at = typeof w.resets_at === 'number' && Number.isFinite(w.resets_at)
 				? new Date(w.resets_at * 1000).toISOString()
 				: null;
@@ -135,8 +108,8 @@
 	});
 	ui.initialize();
 
-	// Bridge must be ready before we can make requests
-	const bridgeReady = CC.injectBridgeOnce();
+	// Free accounts get no data from /usage, so remember the last limits seen
+	const STORE_KEY = 'cc:lastUsage';
 
 	function applyUsageUpdate(normalized, source) {
 		if (!normalized) return;
@@ -148,6 +121,11 @@
 		usageResetMs.five_hour = normalized.five_hour?.resets_at ? Date.parse(normalized.five_hour.resets_at) : null;
 		usageResetMs.seven_day = normalized.seven_day?.resets_at ? Date.parse(normalized.seven_day.resets_at) : null;
 		ui.setUsage(normalized);
+		try {
+			localStorage.setItem(STORE_KEY, JSON.stringify({ orgId: getOrgIdFromCookie(), usage: normalized }));
+		} catch {
+			// storage unavailable
+		}
 	}
 
 	function updateOrgIdIfNeeded(newOrgId) {
@@ -157,7 +135,6 @@
 	}
 
 	async function refreshUsage() {
-		await bridgeReady;
 		const orgId = currentOrgId || getOrgIdFromCookie();
 		if (!orgId) return;
 		updateOrgIdIfNeeded(orgId);
@@ -178,7 +155,6 @@
 	}
 
 	async function refreshConversation() {
-		await bridgeReady;
 		if (!currentConversationId) {
 			ui.setConversationMetrics();
 			return;
@@ -198,6 +174,13 @@
 	function handleGenerationStart() {
 		if (!currentConversationId) return;
 		ui.setPendingCache(true);
+		// The new interface doesn't refetch the conversation, so do it ourselves
+		for (const delay of [15000, 60000]) {
+			setTimeout(() => {
+				refreshConversation();
+				refreshUsage();
+			}, delay);
+		}
 	}
 
 	async function handleConversationPayload({ orgId, conversationId, data }) {
@@ -211,7 +194,8 @@
 
 	function handleMessageLimit(messageLimit) {
 		const parsed = parseUsageFromMessageLimit(messageLimit);
-		applyUsageUpdate(parsed, 'sse');
+		if (!parsed) return;
+		applyUsageUpdate({ ...parsed, scoped: usageState?.scoped || [] }, 'sse');
 	}
 
 	CC.bridge.on('cc:generation_start', handleGenerationStart);
@@ -221,17 +205,9 @@
 	async function handleUrlChange() {
 		currentConversationId = getConversationId();
 
-		// Attach usage line and header independently - they have different anchor elements
-		// and CHAT_MENU_TRIGGER doesn't exist on home/new pages
-		waitForElement(CC.DOM.MODEL_SELECTOR_DROPDOWN, 60000).then((el) => {
-			if (el) ui.attachUsageLine();
-		});
-		waitForElement(CC.DOM.CHAT_MENU_TRIGGER, 60000).then((el) => {
-			if (el) ui.attachHeader();
-		});
-
 		if (!currentConversationId) {
 			ui.setConversationMetrics();
+			if (!lastUsageUpdateMs) await refreshUsage();
 			return;
 		}
 
@@ -241,7 +217,7 @@
 		await refreshConversation();
 
 		// Usage is org-level, not conversation-level. Only fetch on first load or if stale.
-		if (!usageState) await refreshUsage();
+		if (!lastUsageUpdateMs) await refreshUsage();
 	}
 
 	const unobserveUrl = observeUrlChanges(handleUrlChange);
@@ -285,7 +261,18 @@
 		}, 60000);
 	});
 
-	// Initial attach + fetches
+	// Show the last known limits right away
+	try {
+		const saved = JSON.parse(localStorage.getItem(STORE_KEY));
+		if (saved?.usage && saved.orgId === getOrgIdFromCookie()) {
+			applyUsageUpdate(saved.usage, 'saved');
+			lastUsageUpdateMs = 0;
+		}
+	} catch {
+		// nothing saved
+	}
+
+	// Initial fetches
 	handleUrlChange();
 
 	function tick() {
